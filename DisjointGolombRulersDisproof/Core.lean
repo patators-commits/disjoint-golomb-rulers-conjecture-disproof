@@ -1,6 +1,7 @@
 module
 
 public import DisjointGolombRulersDisproof.Defs
+public import Mathlib.Tactic
 
 @[expose] public section
 
@@ -52,8 +53,8 @@ theorem unitBit {i : ℕ} (h : (1 : ℕ).testBit i = true) : i = 0 := by
   | zero => rfl
   | succ i =>
     have h' : ((1 : ℕ) >>> 1).testBit i = true := by
-      rw [Nat.testBit_shiftRight]
-      simpa only [Nat.succ_eq_add_one, Nat.add_comm 1 i] using h
+      rw [Nat.testBit_shiftRight, Nat.add_comm 1 i]
+      exact h
     change (0 : ℕ).testBit i = true at h'
     simp at h'
 
@@ -122,10 +123,8 @@ theorem feeBound (fuel : ℕ) (S : Finset ℕ) (t n d : ℕ)
         obtain ⟨hne, ha'⟩ := Finset.mem_erase.mp ha
         obtain ⟨hlt, hb⟩ := hs a ha'
         refine ⟨by omega, ?_⟩
-        rw [Nat.testBit_shiftRight]
-        have he : 1 + (a - (t + 1)) = a - t := by omega
-        have he' : a - (t + 1) + 1 = a - t := by omega
-        simpa only [he, he'] using hb
+        rw [Nat.testBit_shiftRight, show 1 + (a - (t + 1)) = a - t by omega]
+        exact hb
       have hrec := ih (S.erase (t + 1)) (t + 1)
         (cond (d.testBit 1) n (n - 1)) (d >>> 1) hc hh
       have hle : (∑ a ∈ S.erase (t + 1), (a - (t + 1))) ≤
@@ -146,18 +145,9 @@ theorem feeBound (fuel : ℕ) (S : Finset ℕ) (t n d : ℕ)
       rw [heq]
       exact Nat.add_le_add hn (Nat.le_trans hrec hle)
 
-noncomputable def toll (n d : ℕ) : ℕ :=
-  Nat.rec (motive := fun _ => ℕ)
-    (fee 10 n 0) (fun k _ => fee 10 n k.succ) (d &&& 2046)
-
-theorem toll_eq (n d : ℕ) :
-    toll n d = fee 10 n (d &&& 2046) := by
-  unfold toll
-  cases d &&& 2046 <;> rfl
-
 noncomputable def foldPos {α : Type} (f : ℕ → α → α) (init : α) (n : ℕ) : α :=
   Nat.rec (motive := fun _ => α) init
-    (fun k prev => f k.succ prev) n
+    (fun k prev => f (k + 1) prev) n
 
 theorem foldPos_mono (f : ℕ → List ℕ → List ℕ)
     (hf : ∀ i acc b, b ∈ acc → b ∈ f i acc) (init : List ℕ) (n : ℕ) :
@@ -191,7 +181,6 @@ noncomputable def leafCollect (w m : ℕ) (acc : List ℕ) : List ℕ :=
 
 theorem leafCollect_mono (w m : ℕ) (acc : List ℕ) :
     ∀ b ∈ acc, b ∈ leafCollect w m acc := by
-  unfold leafCollect
   apply foldPos_mono
   intro i prev b hb
   cases ((m <<< i) &&& atlas) == (m <<< i)
@@ -202,8 +191,7 @@ theorem leafCollect_mono (w m : ℕ) (acc : List ℕ) :
 theorem leafCollect_mem (w m x : ℕ) (hx0 : 0 < x) (hxw : x ≤ w + 1)
     (ha : (m <<< x) &&& atlas = m <<< x) (acc : List ℕ) :
     m <<< x ∈ leafCollect w m acc := by
-  unfold leafCollect
-  refine foldPos_step _ ?_ acc (w + 1) x hx0 hxw (m <<< x) ?_
+  apply foldPos_step _ _ acc (w + 1) x hx0 hxw
   · intro i prev b hb
     cases ((m <<< i) &&& atlas) == (m <<< i)
     · exact hb
@@ -215,31 +203,14 @@ theorem leafCollect_mem (w m x : ℕ) (hx0 : 0 < x) (hxw : x ≤ w + 1)
     change m <<< x ∈ (m <<< x) :: prev
     simp
 
-def seed (w : ℕ) (acc : List ℕ) : List ℕ :=
-  if 5 ≤ w then 0 :: acc else acc
-
-noncomputable def tryGap (f : ℕ → ℕ → ℕ → List ℕ → List ℕ)
-    (w m d g : ℕ) (cur : List ℕ) : List ℕ :=
-  Nat.rec (motive := fun _ => List ℕ)
-    (f (Nat.sub w g) (Nat.lor (Nat.shiftLeft m g) 1)
-      (Nat.lor d (Nat.shiftLeft m g)) cur)
-    (fun _ _ => cur) (Nat.land (Nat.shiftLeft m g) d)
-
-theorem tryGap_mono (f : ℕ → ℕ → ℕ → List ℕ → List ℕ)
-    (hf : ∀ w m d acc b, b ∈ acc → b ∈ f w m d acc)
-    (w m d : ℕ) :
-    ∀ g cur b, b ∈ cur → b ∈ tryGap f w m d g cur := by
-  intro g cur b hb
-  unfold tryGap
-  cases Nat.land (Nat.shiftLeft m g) d with
-  | zero => exact hf _ _ _ cur b hb
-  | succ _ => exact hb
-
 noncomputable def collect (n : ℕ) : ℕ → ℕ → ℕ → List ℕ → List ℕ :=
   Nat.rec (motive := fun _ => ℕ → ℕ → ℕ → List ℕ → List ℕ)
-    (fun w m _ acc => leafCollect w m (seed w acc))
+    (fun w m _ acc => leafCollect w m acc)
     (fun k prev w m d acc =>
-      foldPos (tryGap prev w m d) acc (Nat.sub w (toll k d)))
+      foldPos (fun g cur =>
+        cond (((m <<< g) &&& d) == 0)
+          (prev (w - g) ((m <<< g) ||| 1) (d ||| (m <<< g)) cur)
+          cur) acc (w - fee 9 k d))
     n
 
 theorem collect_mono (n : ℕ) :
@@ -247,27 +218,30 @@ theorem collect_mono (n : ℕ) :
   induction n with
   | zero =>
     intro w m _ acc b hb
-    apply leafCollect_mono w m (seed w acc) b
-    unfold seed
-    split <;> simp [hb]
+    exact leafCollect_mono w m acc b hb
   | succ n ih =>
     intro w m d acc b hb
-    exact foldPos_mono (tryGap (collect n) w m d)
-      (tryGap_mono (collect n) ih w m d) acc (w - toll n d) b hb
+    apply foldPos_mono _ _ acc (w - fee 9 n d) b hb
+    intro g cur c hc
+    cases ((m <<< g) &&& d) == 0
+    · exact hc
+    · exact ih (w - g) ((m <<< g) ||| 1) (d ||| (m <<< g)) cur c hc
 
 theorem collect_step (n w m d g b : ℕ)
-    (hg0 : 0 < g) (hgw : g ≤ w - toll n d)
+    (hg0 : 0 < g) (hgw : g ≤ w - fee 9 n d)
     (hclear : (m <<< g) &&& d = 0)
     (hb : ∀ acc, b ∈ collect n (w - g) ((m <<< g) ||| 1) (d ||| (m <<< g)) acc)
     (acc : List ℕ) :
     b ∈ collect (n + 1) w m d acc := by
-  refine foldPos_step (tryGap (collect n) w m d)
-    (tryGap_mono (collect n) (collect_mono n) w m d)
-    acc (w - toll n d) g hg0 hgw b ?_
-  intro cur
-  unfold tryGap
-  rw [show Nat.land (Nat.shiftLeft m g) d = 0 from hclear]
-  exact hb cur
+  apply foldPos_step _ _ acc (w - fee 9 n d) g hg0 hgw b
+  · intro i cur c hc
+    cases ((m <<< i) &&& d) == 0
+    · exact hc
+    · exact collect_mono n (w - i) ((m <<< i) ||| 1) (d ||| (m <<< i)) cur c hc
+  · intro cur
+    have hbeq : (((m <<< g) &&& d) == 0) = true := by simp [hclear]
+    rw [hbeq]
+    exact hb cur
 
 noncomputable def book : List ℕ := collect 8 48 1 0 []
 
@@ -292,8 +266,7 @@ theorem allList_spec (p : ℕ → Bool) (L : List ℕ) :
 
 noncomputable def allInter (L : List ℕ) : Bool :=
   List.rec (motive := fun _ => Bool) true
-    (fun b bs prev =>
-      (b != 0) && (allList (fun c => (b &&& c) != 0) bs && prev)) L
+    (fun b bs prev => (b != 0) && allList (fun c => (b &&& c) != 0) bs && prev) L
 
 theorem allInter_spec (L : List ℕ) :
     allInter L = true → ∀ b ∈ L, ∀ c ∈ L, b &&& c ≠ 0 := by
@@ -302,37 +275,27 @@ theorem allInter_spec (L : List ℕ) :
     intro _ b hb
     cases hb
   | cons a as ih =>
-    change ((a != 0) && (allList (fun c => (a &&& c) != 0) as && allInter as)) = true → _
+    change ((a != 0) && allList (fun c => (a &&& c) != 0) as && allInter as) = true → _
     simp only [Bool.and_eq_true]
     rintro ⟨ha0, has, htail⟩ b hb c hc
     simp only [List.mem_cons] at hb hc
-    rcases hb with hba | hb <;> rcases hc with hca | hc
-    · subst b
-      subst c
-      intro h0
-      have hself : a &&& a = a := by
-        apply Nat.eq_of_testBit_eq
-        intro i
-        rw [Nat.testBit_and]
-        cases a.testBit i <;> rfl
+    rcases hb with rfl | hb <;> rcases hc with rfl | hc
+    · intro h0
+      have hself : a &&& a = a :=
+        Nat.eq_of_testBit_eq fun i => by rw [Nat.testBit_and]; cases a.testBit i <;> rfl
       rw [hself] at h0
       rw [h0] at ha0
       cases ha0
-    · subst b
-      intro h0
-      have h1 := allList_spec (fun c => (a &&& c) != 0) as has c hc
-      change ((a &&& c) != 0) = true at h1
+    · intro h0
+      have h1 := allList_spec _ as has c hc
       rw [h0] at h1
       cases h1
-    · subst c
-      intro h0
-      have h1 := allList_spec (fun c => (a &&& c) != 0) as has b hb
-      change ((a &&& b) != 0) = true at h1
-      have hcomm : b &&& a = a &&& b := by
-        apply Nat.eq_of_testBit_eq
-        intro i
-        rw [Nat.testBit_and, Nat.testBit_and]
-        cases b.testBit i <;> cases a.testBit i <;> rfl
+    · intro h0
+      have h1 := allList_spec _ as has b hb
+      have hcomm : b &&& a = a &&& b :=
+        Nat.eq_of_testBit_eq fun i => by
+          rw [Nat.testBit_and, Nat.testBit_and]
+          cases b.testBit i <;> cases a.testBit i <;> rfl
       rw [hcomm] at h0
       rw [h0] at h1
       cases h1
@@ -340,9 +303,71 @@ theorem allInter_spec (L : List ℕ) :
 
 theorem intersecting : allInter book = true := by decide +kernel
 
-theorem zero_absent : 0 ∉ book := by
-  intro h
-  exact allInter_spec book intersecting 0 h 0 h rfl
+noncomputable def allPos (p : ℕ → Bool) (n : ℕ) : Bool :=
+  Nat.rec (motive := fun _ => Bool) true
+    (fun k prev => p (k + 1) && prev) n
+
+theorem allPos_spec (p : ℕ → Bool) (n : ℕ) :
+    allPos p n = true ↔ ∀ i, 0 < i → i ≤ n → p i = true := by
+  induction n with
+  | zero =>
+    constructor
+    · intro _ i hi hi'
+      omega
+    · intro _
+      rfl
+  | succ n ih =>
+    change (p (n + 1) && allPos p n) = true ↔ _
+    rw [Bool.and_eq_true, ih]
+    constructor
+    · rintro ⟨h, hs⟩ i hi hi'
+      by_cases he : i = n + 1
+      · rw [he]; exact h
+      · exact hs i hi (by omega)
+    · intro h
+      exact ⟨h (n + 1) (by omega) le_rfl,
+        fun i hi hi' => h i hi (by omega)⟩
+
+noncomputable def advance (f : ℕ → ℕ → ℕ → Bool) (w m d g : ℕ) : Bool :=
+  cond (((m <<< g) &&& d) == 0)
+    (f (w - g) ((m <<< g) ||| 1) (d ||| (m <<< g)))
+    true
+
+noncomputable def scan (n : ℕ) : ℕ → ℕ → ℕ → Bool :=
+  Nat.rec (motive := fun _ => ℕ → ℕ → ℕ → Bool)
+    (fun w _ _ => (w - 4) == 0)
+    (fun k prev w m d => allPos (advance prev w m d) (w - fee 9 k d))
+    n
+
+theorem level (n w m d : ℕ) :
+    scan (n + 1) w m d = true ↔
+      ∀ g, 0 < g → g ≤ w - fee 9 n d →
+        advance (scan n) w m d g = true :=
+  allPos_spec (advance (scan n) w m d) (w - fee 9 n d)
+
+noncomputable def scanRange (lo len : ℕ) : Bool :=
+  allPos (fun k => advance (scan 7) 48 1 0 (lo + k)) len
+
+theorem scan_chunk1 : advance (scan 7) 48 1 0 1 = true := by decide +kernel
+theorem scan_chunk2 : advance (scan 7) 48 1 0 2 = true := by decide +kernel
+theorem scan_chunk3 : scanRange 2 4 = true := by decide +kernel
+theorem scan_chunk4 : scanRange 6 14 = true := by decide +kernel
+
+theorem checked : scan 8 48 1 0 = true := by
+  apply (level 7 48 1 0).mpr
+  intro i hi hi'
+  change i ≤ 20 at hi'
+  by_cases h1 : i = 1
+  · rw [h1]; exact scan_chunk1
+  by_cases h2 : i = 2
+  · rw [h2]; exact scan_chunk2
+  by_cases h6 : i ≤ 6
+  · have h := (allPos_spec _ 4).mp scan_chunk3 (i - 2) (by omega) (by omega)
+    rw [show 2 + (i - 2) = i by omega] at h
+    exact h
+  · have h := (allPos_spec _ 14).mp scan_chunk4 (i - 6) (by omega) (by omega)
+    rw [show 6 + (i - 6) = i by omega] at h
+    exact h
 
 def Encoded (r : Finset ℕ) : Prop :=
   ∃ b ∈ book, ∀ i, b.testBit i = true → i ∈ r
@@ -355,7 +380,7 @@ def Tail (r : Finset ℕ) (x n : ℕ) : Prop :=
     ∀ a ∈ G, 0 < a ∧ ∃ b ∈ r, b + a ∈ r ∧ b + a ≤ x
 
 def Outcome (r : Finset ℕ) (n x w m d : ℕ) : Prop :=
-  ((∀ a ∈ r, x + 4 < w + a) → ∀ acc, 0 ∈ collect n w m d acc) ∧
+  (scan n w m d = true → ∃ y ∈ r, w + y ≤ x + 4) ∧
     (r ⊆ bad → Collected r n w m d)
 
 theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
@@ -371,11 +396,10 @@ theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
   induction n generalizing s x w m d with
   | zero =>
     refine ⟨⟨∅, by simp, by simp, by simp⟩, ?_, ?_⟩
-    · intro h acc
-      have hxx := h x hx
-      have h5 : 5 ≤ w := by omega
-      apply leafCollect_mono w m (seed w acc) 0
-      simp [seed, h5]
+    · intro h
+      change ((w - 4) == 0) = true at h
+      have hw' : w - 4 = 0 := by simpa using h
+      exact ⟨x, hx, by omega⟩
     · intro hsub
       have hbits : ∀ i, (m <<< x).testBit i = true → i ∈ r := by
         intro i hi
@@ -391,9 +415,7 @@ theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
         | true =>
           have ha := (Finset.mem_filter.mp (hsub (hbits i hb))).2
           simp [ha]
-      exact ⟨m <<< x,
-        fun acc => leafCollect_mem w m x (hp x hx) hw he (seed w acc),
-        hbits⟩
+      exact ⟨m <<< x, leafCollect_mem w m x (hp x hx) hw he, hbits⟩
   | succ n ih =>
     have hne : s.Nonempty := Finset.card_pos.mp (by omega)
     let z := s.max' hne
@@ -440,7 +462,7 @@ theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
         exact ⟨hi', b, hb, by omega, hbi⟩
       · obtain ⟨hle, hmem⟩ := hf i hi
         exact ⟨by omega, z, hzr, le_rfl, hmem⟩
-    obtain ⟨ht, hshort_ih, hcol_ih⟩ := ih (s.erase z) z (w - g)
+    obtain ⟨ht, hscan_ih, hcol_ih⟩ := ih (s.erase z) z (w - g)
       ((m <<< g) ||| 1) (d ||| (m <<< g))
       hsc hzr hss (by omega) hm' hd'
     obtain ⟨G, hcard, hsum, hG⟩ := ht
@@ -449,20 +471,19 @@ theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
       intro hin
       obtain ⟨_, b, hb, hbg, hle⟩ := hG g hin
       exact collision hr hb hbg hzr hzg hg (by omega)
-    have hfree : ∀ a ∈ G, 0 < a ∧ (d &&& 2046).testBit (a - 0) = false := by
+    have hfree : ∀ a ∈ G, 0 < a ∧ d.testBit (a - 0) = false := by
       intro a ha
       obtain ⟨ha', b, hb, hba, hle⟩ := hG a ha
       refine ⟨ha', ?_⟩
-      rw [Nat.sub_zero, Nat.testBit_and]
+      rw [Nat.sub_zero]
       cases hbit : d.testBit a with
       | false => rfl
       | true =>
         obtain ⟨_, c, hc', hxc, hca⟩ := hd a hbit
         exact (collision hr hb hba hc' hca ha' (by omega)).elim
-    have hfb := feeBound 10 G 0 n (d &&& 2046) (by omega) hfree
+    have hfb := feeBound 9 G 0 n d (by omega) hfree
     simp only [Nat.sub_zero] at hfb
-    rw [← toll_eq] at hfb
-    have hgw : g ≤ w - toll n d := by omega
+    have hgw : g ≤ w - fee 9 n d := by omega
     refine ⟨⟨insert g G, by simp [hnot, hcard], ?_, ?_⟩, ?_, ?_⟩
     · rw [Finset.sum_insert hnot]
       omega
@@ -471,11 +492,13 @@ theorem walk {r : Finset ℕ} (hr : IsSidonFinset r)
       · exact ⟨hg, z, hzr, hzg, by omega⟩
       · obtain ⟨ha', b, hb, hba, hle⟩ := hG a h
         exact ⟨ha', b, hb, hba, by omega⟩
-    · intro h acc
-      refine collect_step n w m d g 0 hg hgw hclear (hshort_ih ?_) acc
-      intro a ha
-      have ha' := h a ha
-      omega
+    · intro h
+      have hstep := (level n w m d).mp h g hg hgw
+      unfold advance at hstep
+      have hbeq : (((m <<< g) &&& d) == 0) = true := by simp [hclear]
+      rw [hbeq] at hstep
+      obtain ⟨y, hy, hyw⟩ := hscan_ih hstep
+      exact ⟨y, hy, by omega⟩
     · intro hsub
       obtain ⟨b, hb_mem, hb_bits⟩ := hcol_ih hsub
       exact ⟨b, collect_step n w m d g b hg hgw hclear hb_mem, hb_bits⟩
@@ -499,19 +522,14 @@ theorem classify (r : Finset ℕ)
   have h := walk hr hp 8 (r.erase x) x 48 1 0
     (by rw [Finset.card_erase_of_mem hx]; omega)
     hx hs (by have := (hb x hx).2; omega) hm (by intro i hi; simp at hi)
-  obtain ⟨hshort, hcol⟩ := h.2
+  obtain ⟨hscan, hcol⟩ := h.2
   refine ⟨?_, ?_⟩
   · intro hsub
-    by_contra h1
+    obtain ⟨y, hy, hyw⟩ := hscan checked
     have hle := (Finset.mem_Icc.mp (hsub hx)).2
-    apply zero_absent
-    refine hshort ?_ []
-    intro a ha
-    have hpos := hp a ha
-    have hne : a ≠ 1 := by
-      intro he
-      exact h1 (he ▸ ha)
-    omega
+    have hpos := hp y hy
+    have he : y = 1 := by omega
+    exact he ▸ hy
   · intro hsub
     obtain ⟨b, hb_mem, hb_bits⟩ := hcol hsub
     exact ⟨b, hb_mem [], hb_bits⟩
