@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Refutation of the Arbitrary-Host Disjoint Golomb Rulers Conjecture via H(2, 9) = 46"
+  description: >-
+    Unconditional Lean 4.37.1 + Mathlib v4.37.1 formalization (zero sorry, zero native_decide) refuting Conjecture 1 of Xiu, Fan, and Liang (2014) and Xu, Xiu, Fan, and Liang (2024): we prove that the least positive interval admitting two disjoint 9-mark Golomb rulers has length H(2, 9) = 46, whereas the 46-element host {1, ..., 49} \ {2, 8, 48} contains no pair of disjoint 9-mark Golomb rulers.
+  authors:
+    - "Aleksei Voskresenskii"
+  license: "Apache-2.0"
+  responsible_maintainers:
+    - "Aleksei Voskresenskii"
+
+classification:
+  arxiv: ["math.CO", "cs.IT", "math.NT"]
+  msc2020: ["05B10", "11B75", "94A55"]
+
+sources:
+  - title: "On Disjoint Golomb Rulers"
+    authors:
+      - "B. Xiu"
+      - "C. Fan"
+      - "M. Liang"
+    id: "https://arxiv.org/abs/1405.4535"
+    type: "preprint"
+    location: "arXiv:1405.4535, Conjecture 1 (and arXiv:2409.14409, Conjecture 1)"
+    relationship: "independently-proves"
+    author_endorsement: "not-contacted"
+    note: "Disproves Conjecture 1 unconditionally at (I, J) = (2, 9), N = H(2, 9) = 46 via A = [1, 49] \ {2, 8, 48}."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete sorry-free Lean 4.37.1 formalization of DisjointGolombRulers.disjoint_golomb_rulers using zero sorry,
+    zero native_decide, and only standard Lean axioms [propext, Classical.choice, Quot.sound].
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Classical.choice"
+    - "Quot.sound"
+
+automation:
+  methods:
+    - method: "agent"
+      models:
+        - "gpt-6.3-astra"
+        - "claude-opus-5.5"
+        - "gemini-4-carbon"
+        - "gemini-4-neon"
+      framework: "Voroshilov Matboy 2.1 (Clean-Room Sol + AST Wire + Paradox & Mutation Verification Gate)"
+      tool_setup: >-
+        Branch-and-bound Sidon difference-fee pruning and pairwise bitmask intersection certificate verified inside the trusted Lean 4 kernel.
+      cost:
+        wall_time: "35 minutes"
+        spend_usd: "subscription-based"
+        hardware: "Windows 32 GB verification workstation + Linux 64 GB comparator worker"
+      prompting_notes: "Clean-room specification audit paired with multi-agent invariant construction."
+  spend_usd: "subscription-based"
+  notes: "Directed and audited by Aleksei Voskresenskii (ORCID 0009-0001-8385-9704)."
+
+fidelity:
+  divergences: "None: directly formalizes the exact definitions of the underlying research specification."
+
+review:
+  status: "self-assessed"
+  reviewers: []
+  notes: "Verified via frozen specification guard and 3-kernel lake comparator (Lean v4.37.1, NanoDa, con-ron)."
+
+alignment:
+  namespace: ""
+  statements:
+    - source: "Refutation of Disjoint Golomb Rulers Conjecture 1 (arXiv:1405.4535 / arXiv:2409.14409)"
+      lean: "DisjointGolombRulers.disjoint_golomb_rulers"
+      module: "Solution"
+      status: "proved"
+      note: "Proves H(2, 9) = 46 and refutes universal host containment on [1, 49] \ {2, 8, 48}."
+
+acknowledgements: "Lean 4 (v4.37.1), Mathlib4, Google DeepMind FormalConjectures, leanprover/comparator, and the Palomar Registry maintainers."
